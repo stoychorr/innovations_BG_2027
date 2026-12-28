@@ -1,0 +1,902 @@
+---
+title: "Section 2. Gross innovation product, knowledge base and AI research"
+author: "Stoycho Rusinov"
+date: "`r Sys.Date()`"
+output:
+  html_document:
+    toc: true
+    toc_depth: 2
+    code_folding: hide
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(message = FALSE, warning = FALSE, comment = "", fig.width = 8, fig.height = 5)
+```
+
+Every data file is kept in its own numbered folder next to this Rmd, together with the script `pull_data.R` by which it is pulled from its source. In each Excel file the numbers are in the sheet `data` and the origin is described in the sheet `source`. The SciVal panel is left exactly as it was uploaded. The rows of the data plan that are still to be downloaded are listed in `00_still_to_download`.
+
+```{r data}
+# install.packages(c("fixest", "readxl", "tidyr", "ggplot2", "ggrepel", "knitr", "remotes"))
+# remotes::install_github("synth-inference/synthdid")
+library(fixest)
+library(readxl)
+library(tidyr)
+library(ggplot2)
+library(ggrepel)
+library(synthdid)
+library(knitr)
+
+epo          <- as.data.frame(read_excel("01_epo_applications/epo_applications.xlsx", sheet = "data"))
+epo_bg       <- as.data.frame(read_excel("01_epo_applications/epo_applications.xlsx", sheet = "bulgaria"))
+bpo          <- as.data.frame(read_excel("02_bulgarian_patent_office/bulgarian_patent_office.xlsx", sheet = "data"))
+scimago      <- as.data.frame(read_excel("03_scimago_publications/scimago_publications.xlsx", sheet = "data"))
+eis          <- as.data.frame(read_excel("04_eis_research_quality/eis_research_quality.xlsx", sheet = "data"))
+ai_countries <- as.data.frame(read_excel("05_ai_publications_countries/ai_publications_countries.xlsx", sheet = "data"))
+ai_years     <- as.data.frame(read_excel("06_ai_publications_by_year/ai_publications_by_year.xlsx", sheet = "data"))
+ai_fields    <- as.data.frame(read_excel("07_ai_publications_by_discipline/ai_publications_by_discipline.xlsx", sheet = "data"))
+ai_topics    <- as.data.frame(read_excel("08_ai_publications_by_topic/ai_publications_by_topic.xlsx", sheet = "data"))
+ai_places    <- as.data.frame(read_excel("09_ai_publications_by_institution/ai_publications_by_institution.xlsx", sheet = "data"))
+ai_sources   <- as.data.frame(read_excel("10_ai_publications_by_source/ai_publications_by_source.xlsx", sheet = "data"))
+panel        <- as.data.frame(read_excel("11_scival_panel/scival_panel.xlsx"))
+exposure     <- as.data.frame(read_excel("12_ai_exposure_of_fields/ai_exposure_of_fields.xlsx", sheet = "data"))
+research     <- as.data.frame(read_excel("13_research_universities/research_universities.xlsx", sheet = "data"))
+contracts    <- as.data.frame(read_excel("14_research_university_contracts/research_university_contracts.xlsx", sheet = "data"))
+points       <- as.data.frame(read_excel("15_points_for_a_paper/points_for_a_paper.xlsx", sheet = "data"))
+funding      <- "16_publication_funding/bulgarian_university_publication_funding.xlsx"
+programme    <- as.data.frame(read_excel(funding, sheet = "National", range = "B8:F11"))
+bonuses      <- as.data.frame(read_excel(funding, sheet = "Bonuses", range = "B8:G13"))
+spent        <- as.data.frame(read_excel(funding, sheet = "Research grants", range = "B8:H18"))
+payments     <- as.data.frame(read_excel(funding, sheet = "Funding", range = "B8:G25"))
+ministry     <- as.data.frame(read_excel(funding, sheet = "Quartiles", range = "B8:P114"))
+
+peers <- c("Bulgaria", "Croatia", "Estonia", "Latvia", "Lithuania")
+setFixest_notes(FALSE)
+```
+
+# Patents
+
+## Applications to the European Patent Office
+
+```{r epo}
+epo_wide <- pivot_wider(epo, names_from = "year", values_from = "per_million")
+epo_wide <- epo_wide[order(-epo_wide$`2025`), ]
+kable(epo_wide, caption = "Applications to the EPO per million inhabitants, by residence of the applicant (2025 provisional)")
+
+kable(epo_bg, caption = "Number of applications to the EPO from Bulgaria")
+```
+
+```{r epo_figures}
+ggplot(subset(epo, country %in% c(peers, "Romania")), aes(x = year, y = per_million, linetype = country, shape = country)) +
+  geom_line() +
+  geom_point() +
+  scale_x_continuous(breaks = 2016:2025) +
+  labs(x = "Year", y = "Applications per million inhabitants", linetype = "", shape = "",
+       title = "Applications to the European Patent Office") +
+  theme_bw()
+
+fig_epo <- ggplot(epo_bg, aes(x = year, y = by_applicant)) +
+  geom_col(fill = "#1F4E79") +
+  geom_text(aes(label = by_applicant), vjust = -0.4, size = 3) +
+  scale_x_continuous(breaks = seq(2004, 2025, 3)) +
+  labs(x = "", y = "Applications") +
+  theme_bw() + theme(panel.grid.minor = element_blank())
+fig_epo
+```
+
+```{r epo_numbers}
+epo2025 <- subset(epo, year == 2025 & code != "EU27")
+epo2025$rank <- rank(-epo2025$per_million)
+bg_epo <- epo2025$per_million[epo2025$code == "BG"]
+eu_epo <- epo$per_million[epo$code == "EU27" & epo$year == 2025]
+```
+
+```{r epo_five_years}
+epo_bg$period <- ifelse(epo_bg$year >= 2021, "2021 to 2025", ifelse(epo_bg$year >= 2016, "2016 to 2020", NA))
+five_years <- aggregate(cbind(by_applicant, by_inventor) ~ period, data = epo_bg, FUN = sum)
+kable(five_years, caption = "Applications to the EPO from Bulgaria in five years")
+```
+
+In 2025 `r epo_bg$by_applicant[epo_bg$year == 2025]` applications were filed from Bulgaria, compared with `r epo_bg$by_applicant[epo_bg$year == 2024]` a year earlier, and this is the highest number in the series. Per million inhabitants the figure is `r bg_epo`, or `r round(100 * bg_epo / eu_epo, 1)`% of the EU average of `r eu_epo`. Bulgaria is placed `r epo2025$rank[epo2025$code == "BG"]`th among the 27 countries, ahead of Slovakia, Croatia and Romania.
+
+## The Bulgarian Patent Office
+
+```{r bpo}
+kable(bpo[, c("indicator", "period", "value", "unit")], caption = "Activity at the Bulgarian Patent Office")
+```
+
+The patents issued to Bulgarian holders were halved between the average of 2018 to 2021 and 2024. A recovery is seen in the applications, which were more than doubled in the first months of 2026.
+
+# Scientific publications
+
+## Volume
+
+```{r scimago}
+eu_total <- aggregate(documents ~ year, data = scimago, FUN = sum)
+names(eu_total)[2] <- "eu"
+bg <- merge(subset(scimago, country == "Bulgaria"), eu_total)
+bg$share_of_eu <- round(100 * bg$documents / bg$eu, 2)
+bg$rank_in_eu <- NA
+for (y in bg$year) {
+  one <- subset(scimago, year == y)
+  bg$rank_in_eu[bg$year == y] <- rank(-one$documents)[one$country == "Bulgaria"]
+}
+kable(subset(bg, year >= 2010)[, c("year", "documents", "citable_documents", "share_of_eu", "rank_in_eu")],
+      row.names = FALSE, caption = "Scopus documents of Bulgaria (SCImago)")
+
+s2025 <- subset(scimago, year == 2025)
+kable(s2025[order(-s2025$documents), c("country", "documents", "citable_documents")],
+      row.names = FALSE, caption = "Scopus documents of the EU-27 in 2025 (SCImago)")
+```
+
+```{r scimago_figure}
+base <- subset(scimago, year == 2015)[, c("country", "documents")]
+names(base)[2] <- "documents2015"
+index <- merge(subset(scimago, year >= 2010 & country %in% peers), base)
+index$index <- 100 * index$documents / index$documents2015
+ggplot(index, aes(x = year, y = index, linetype = country, shape = country)) +
+  geom_line() +
+  geom_point() +
+  scale_x_continuous(breaks = seq(2010, 2025, 3)) +
+  labs(x = "Year", y = "Documents, 2015 = 100", linetype = "", shape = "", title = "Scopus documents by country") +
+  theme_bw()
+```
+
+In 2025 `r format(bg$documents[bg$year == 2025], big.mark = ",")` documents are recorded for Bulgaria, `r round(100 * (bg$documents[bg$year == 2025] / bg$documents[bg$year == 2015] - 1))`% above 2015, and the `r bg$rank_in_eu[bg$year == 2025]`th place in the EU is held.
+
+## Quality and international cooperation
+
+```{r eis}
+kable(eis[order(-eis$top10_cited), ], row.names = FALSE,
+      caption = "EIS 2026, co-publications per million inhabitants and publications in the top 10% most cited (%)")
+
+ggplot(subset(eis, !is.na(top10_cited)), aes(x = international_copublications, y = top10_cited, label = code)) +
+  geom_text(aes(fontface = ifelse(code %in% c("BG", "EU"), "bold", "plain")), size = 3.5) +
+  labs(x = "International co-publications per million inhabitants", y = "Publications in the top 10% most cited (%)",
+       title = "European Innovation Scoreboard 2026") +
+  theme_bw()
+```
+
+The volume is not matched by visibility. `r eis$top10_cited[eis$code == "BG"]`% of the Bulgarian publications are among the 10% most cited in the world, compared with `r eis$top10_cited[eis$code == "EU"]`% in the EU, and `r round(eis$international_copublications[eis$code == "BG"])` international co-publications per million inhabitants are produced, compared with `r format(round(eis$international_copublications[eis$code == "EU"]), big.mark = ",")`. The 27th and the 26th place in the EU are held (European Commission, 2026).
+
+# AI research
+
+## Bulgaria in the EU
+
+```{r ai_countries}
+ai_countries$growth   <- round(100 * (ai_countries$ai_2023_2025 / ai_countries$ai_2018_2020 - 1), 1)
+ai_countries$ai_share <- round(100 * ai_countries$ai_2023_2025 / ai_countries$all_2023_2025, 2)
+kable(ai_countries[order(-ai_countries$ai_share), ], row.names = FALSE,
+      caption = "AI publications (OpenAlex), growth in % and share of AI in all publications in %")
+
+fig_ai <- ggplot(ai_countries, aes(x = reorder(country, ai_share), y = ai_share, fill = country == "Bulgaria")) +
+  geom_col() +
+  coord_flip() +
+  geom_text(aes(label = format(ai_share, nsmall = 2)), hjust = -0.15, size = 2.8) +
+  scale_fill_manual(values = c("grey70", "#1F4E79"), guide = "none") +
+  expand_limits(y = 4.4) +
+  labs(x = "", y = "Share of AI in all publications, 2023 to 2025 (%)") +
+  theme_bw() + theme(panel.grid.major.y = element_blank())
+fig_ai
+
+kable(ai_countries[ai_countries$country %in% peers, c("country", "growth", "ai_share")], row.names = FALSE,
+      caption = "The five countries, growth of AI publications in % and share of AI in all publications in %")
+
+world_growth <- round(100 * (569924 / 291649 - 1))
+eu_growth    <- round(100 * (sum(ai_countries$ai_2023_2025) / sum(ai_countries$ai_2018_2020) - 1))
+eu_share     <- round(100 * sum(ai_countries$ai_2023_2025) / sum(ai_countries$all_2023_2025), 2)
+rank_share   <- rank(-ai_countries$ai_share)[ai_countries$code == "BG"]
+rank_growth  <- rank(-ai_countries$growth)[ai_countries$code == "BG"]
+```
+
+The AI publications of Bulgaria were raised by `r ai_countries$growth[ai_countries$code == "BG"]`% between 2018 to 2020 and 2023 to 2025, compared with `r eu_growth`% in the EU countries taken together and `r world_growth`% in the world. Bulgaria is `r rank_growth`th in the EU by growth. The share of AI in all publications is `r ai_countries$ai_share[ai_countries$code == "BG"]`%, compared with `r eu_share`% in the EU, and the `r rank_share`th place is held.
+
+## What is written in Bulgaria and where
+
+```{r ai_bulgaria}
+ggplot(ai_years, aes(x = year, y = ai_publications)) +
+  geom_line() +
+  geom_point() +
+  geom_text(aes(label = ai_publications), vjust = -0.8, size = 3) +
+  scale_x_continuous(breaks = 2015:2025) +
+  expand_limits(y = c(0, 300)) +
+  labs(x = "Year", y = "AI publications", title = "AI publications with an author in Bulgaria (OpenAlex)") +
+  theme_bw()
+
+ai_fields$percent  <- round(100 * ai_fields$ai_publications / sum(ai_fields$ai_publications), 1)
+ai_topics$percent  <- round(100 * ai_topics$ai_publications / sum(ai_topics$ai_publications), 1)
+ai_sources$percent <- round(100 * ai_sources$ai_publications / sum(ai_sources$ai_publications), 1)
+kable(ai_fields,  caption = "Publications with any AI topic by discipline, Bulgaria, 2021 to 2025")
+kable(ai_topics,  caption = "AI publications by topic, Bulgaria, 2021 to 2025")
+kable(ai_places,  caption = "AI publications by institution, Bulgaria, 2021 to 2025")
+kable(ai_sources, caption = "AI publications by type of source, Bulgaria, 2021 to 2025")
+```
+
+After a low of `r ai_years$ai_publications[ai_years$year == 2022]` in 2022, `r ai_years$ai_publications[ai_years$year == 2025]` AI publications are recorded in 2025. `r ai_sources$percent[ai_sources$source_type == "conference"]`% are conference papers and `r ai_sources$percent[ai_sources$source_type == "journal"]`% are journal articles. The work is concentrated in the Bulgarian Academy of Sciences, Sofia University and the Technical University of Sofia. Older branches such as semantic web and metaheuristic optimisation are still found next to natural language processing at the top of the list.
+
+# The price of a paper
+
+## The price lists
+
+A paper has been given two official prices. In the minimum national requirements for promotion, in force since 2019, points are earned for every indexed paper (Council of Ministers, 2019). For the status of research university, introduced in July 2021, papers are weighted by quartile and citations are counted as well (Council of Ministers, 2021).
+
+```{r points}
+points$promotion_ratio <- round(points$promotion_2019[1] / points$promotion_2019, 1)
+points$status_ratio    <- round(points$research_university_2021[1] / points$research_university_2021, 1)
+kable(points, caption = "Points for a paper, and the number of such papers that is equal to one paper in Q1")
+```
+
+Under the first rule a paper in Q1 is worth 2.5 papers without a quartile. Under the second rule it is worth six. The weights of the second rule are also used in the national programme for publications, adopted in October 2021 and paid from 2022 (Az-buki, 2024; Ministry of Education and Science, 2021). The money of the programme is meant for the authors, and nothing is paid for a paper without a quartile. In November 2025 the weight of Q1 in the assessment of research universities was raised to ten (Council of Ministers, 2025).
+
+## The composition of growth
+
+```{r kinds}
+six <- c("natural", "engineering", "medical", "agricultural", "social", "humanities")
+panel$top  <- rowSums(panel[, c(paste0("q1_", six), paste0("q2_", six))])
+panel$low  <- rowSums(panel[, c(paste0("q3_", six), paste0("q4_", six))])
+panel$none <- rowSums(panel[, paste0("output_", six)]) - panel$top - panel$low
+
+long <- subset(panel, type == "University" & year >= 2010)
+long$bulgaria <- ifelse(long$country == "Bulgaria", 1, 0)
+long$group    <- ifelse(long$bulgaria == 1, "Bulgaria", "Four controls")
+
+# papers are counted once in every field in which they are placed by SciVal
+kinds <- aggregate(cbind(top, low, none) ~ group + year, data = long, FUN = sum)
+kinds$total      <- kinds$top + kinds$low + kinds$none
+kinds$top_share  <- round(100 * kinds$top / kinds$total, 1)
+kinds$none_share <- round(100 * kinds$none / kinds$total, 1)
+kable(subset(kinds, year >= 2015), row.names = FALSE, caption = "Papers in Q1 and Q2 (top), in Q3 and Q4 (low) and without a quartile (none)")
+
+bg_kinds <- subset(kinds, group == "Bulgaria")
+change <- function(from, to) {
+  d <- bg_kinds[bg_kinds$year == to, c("top", "low", "none")] - bg_kinds[bg_kinds$year == from, c("top", "low", "none")]
+  data.frame(period = paste(from, "to", to), added = sum(d), round(100 * d / sum(d)))
+}
+growth <- rbind(change(2015, 2021), change(2021, 2025))
+kable(growth, row.names = FALSE, caption = "Papers added in Bulgaria and their distribution in %")
+```
+
+```{r fig_growth, fig.height = 3}
+growth_long <- pivot_longer(growth, c("top", "low", "none"), names_to = "kind", values_to = "percent")
+growth_long$kind   <- factor(growth_long$kind, levels = c("none", "low", "top"), labels = c("No quartile", "Q3 and Q4", "Q1 and Q2"))
+growth_long$period <- factor(growth_long$period, levels = c("2021 to 2025", "2015 to 2021"))
+fig_growth <- ggplot(growth_long, aes(x = period, y = percent, fill = kind)) +
+  geom_col(width = 0.6) +
+  geom_text(aes(label = percent, color = kind), position = position_stack(vjust = 0.5), size = 4, show.legend = FALSE) +
+  coord_flip() +
+  scale_fill_manual(values = c("#1F4E79", "#9DB7D1", "#D9772B"), breaks = c("Q1 and Q2", "Q3 and Q4", "No quartile"),
+                    limits = c("Q1 and Q2", "Q3 and Q4", "No quartile")) +
+  scale_color_manual(values = c("white", "black", "black"), limits = c("Q1 and Q2", "Q3 and Q4", "No quartile")) +
+  labs(x = "", y = "Percent of the papers added", fill = "") +
+  theme_bw() + theme(legend.position = "top", panel.grid.major.y = element_blank())
+fig_growth
+```
+
+Of every 100 papers added between 2015 and 2021, `r growth$none[1]` were placed in sources without a quartile and `r growth$top[1]` in Q1 and Q2. Of every 100 papers added between 2021 and 2025, the numbers are `r growth$none[2]` and `r growth$top[2]`.
+
+## The response to each rule
+
+The three steps are dated to the first full year of the performance funding (2016), of the minimum national requirements (2019) and of the status of research university (2022). Poisson models with university and year fixed effects are used, with Croatia, Estonia, Latvia and Lithuania as controls.
+
+```{r waves}
+long$step2016 <- ifelse(long$bulgaria == 1 & long$year >= 2016, 1, 0)
+long$step2019 <- ifelse(long$bulgaria == 1 & long$year >= 2019, 1, 0)
+long$step2022 <- ifelse(long$bulgaria == 1 & long$year >= 2022, 1, 0)
+
+wave_all  <- fepois(output_all ~ step2016 + step2019 + step2022 | institution + year, data = long, cluster = ~institution)
+wave_top  <- fepois(top ~ step2016 + step2019 + step2022 | institution + year, data = long, cluster = ~institution)
+wave_low  <- fepois(low ~ step2016 + step2019 + step2022 | institution + year, data = long, cluster = ~institution)
+wave_none <- fepois(none ~ step2016 + step2019 + step2022 | institution + year, data = long, cluster = ~institution)
+summary(wave_all)
+summary(wave_top)
+summary(wave_low)
+summary(wave_none)
+
+waves <- data.frame(kind = c("All papers", "Q1 and Q2", "Q3 and Q4", "No quartile"),
+                    rbind(coef(wave_all), coef(wave_top), coef(wave_low), coef(wave_none)))
+waves[, 2:4] <- round(100 * (exp(waves[, 2:4]) - 1))
+kable(waves, caption = "Change after each rule in %, against the four controls")
+```
+
+```{r wave_events}
+event_top  <- fepois(top ~ i(year, bulgaria, ref = 2015) | institution + year, data = long, cluster = ~institution)
+event_none <- fepois(none ~ i(year, bulgaria, ref = 2015) | institution + year, data = long, cluster = ~institution)
+summary(event_top)
+summary(event_none)
+
+# the last year before the status of research university is taken as the year of reference
+event_top21 <- fepois(top ~ i(year, bulgaria, ref = 2021) | institution + year, data = subset(long, year >= 2015), cluster = ~institution)
+summary(event_top21)
+wald(event_top21, "2015|2016|2017|2018|2019|2020")
+```
+
+```{r fig_event}
+years <- setdiff(2010:2025, 2015)
+points_event <- rbind(
+  data.frame(kind = "Q1 and Q2", year = years, estimate = coef(event_top), low = confint(event_top)[, 1], high = confint(event_top)[, 2]),
+  data.frame(kind = "No quartile", year = years, estimate = coef(event_none), low = confint(event_none)[, 1], high = confint(event_none)[, 2]),
+  data.frame(kind = c("Q1 and Q2", "No quartile"), year = 2015, estimate = 0, low = 0, high = 0))
+fig_event <- ggplot(points_event, aes(x = year, y = estimate, color = kind, shape = kind)) +
+  geom_hline(yintercept = 0) +
+  geom_vline(xintercept = c(2015.5, 2018.5, 2021.5), linetype = "dotted") +
+  geom_errorbar(aes(ymin = low, ymax = high), width = 0.2, alpha = 0.5) +
+  geom_line() +
+  geom_point(size = 2) +
+  annotate("text", x = c(2015.6, 2018.6, 2021.6), y = 2.25, hjust = 0, vjust = 1, size = 3,
+           label = c("Performance\nfunding", "Minimum\nrequirements", "Research university\nstatus")) +
+  scale_color_manual(values = c("#D9772B", "#1F4E79")) +
+  scale_x_continuous(breaks = 2010:2025) +
+  labs(x = "", y = "Log points, 2015 = 0", color = "", shape = "") +
+  theme_bw() + theme(legend.position = "top", panel.grid.minor = element_blank())
+fig_event
+```
+
+After the first two rules the largest rise is found in papers without a quartile, `r waves$step2016[4]`% and `r waves$step2019[4]`%, a smaller one in Q3 and Q4, `r waves$step2016[3]`% and `r waves$step2019[3]`%, and none in Q1 and Q2. After the third rule the picture is turned around. Papers in Q1 and Q2 are raised by `r waves$step2022[2]`% and papers without a quartile by `r waves$step2022[4]`%, which cannot be told apart from zero. The status had been announced in the law of 2020 (Az-buki, 2022), and the turn is already seen in 2022, `r round(100 * (exp(coef(event_top21)["year::2022:bulgaria"]) - 1))`% with a p value of `r round(pvalue(event_top21)["year::2022:bulgaria"], 3)`.
+
+## The same law in Latvia
+
+A category of research universities was written into the Latvian law in June 2021, one month before the Bulgarian list (Kaša, 2023). If the rule is what matters, the same turn should be seen there.
+
+```{r latvia}
+top_country <- xtabs(top ~ country + year, data = subset(long, year >= 2015))
+kable(top_country, caption = "Papers of universities in Q1 and Q2")
+
+long$latvia         <- ifelse(long$country == "Latvia", 1, 0)
+long$bulgaria_2022  <- long$bulgaria * (long$year >= 2022)
+long$latvia_2022    <- long$latvia * (long$year >= 2022)
+two_laws <- fepois(top ~ bulgaria_2022 + latvia_2022 | institution + year, data = subset(long, year >= 2019), cluster = ~institution)
+summary(two_laws)
+
+long$with_law <- ifelse(long$country %in% c("Bulgaria", "Latvia"), 1, 0)
+two_laws_event <- fepois(top ~ i(year, with_law, ref = 2021) | institution + year, data = subset(long, year >= 2015), cluster = ~institution)
+summary(two_laws_event)
+iplot(two_laws_event, xlab = "Year", main = "Bulgaria and Latvia against Croatia, Estonia and Lithuania, Q1 and Q2")
+```
+
+```{r fig_countries}
+index_top <- as.data.frame(top_country)
+index_top$year <- as.numeric(as.character(index_top$year))
+base2021 <- subset(index_top, year == 2021)[, c("country", "Freq")]
+names(base2021)[2] <- "papers2021"
+index_top <- merge(index_top, base2021)
+index_top$index <- 100 * index_top$Freq / index_top$papers2021
+fig_countries <- ggplot(index_top, aes(x = year, y = index, color = country, linetype = country)) +
+  geom_vline(xintercept = 2021.5, linetype = "dotted") +
+  geom_line(linewidth = 0.9) +
+  geom_text(data = subset(index_top, year == 2025), aes(label = paste(country, round(index))), hjust = 0, nudge_x = 0.1,
+            nudge_y = ifelse(subset(index_top, year == 2025)$country == "Lithuania", 5, 0), size = 3.3) +
+  scale_color_manual(values = c("#1F4E79", "grey45", "grey45", "#D9772B", "grey45"), guide = "none") +
+  scale_linetype_manual(values = c("solid", "dashed", "dotted", "solid", "longdash"), guide = "none") +
+  scale_x_continuous(breaks = 2015:2025, limits = c(2015, 2026.6)) +
+  labs(x = "", y = "Papers in Q1 and Q2, 2021 = 100") +
+  theme_bw() + theme(panel.grid.minor = element_blank())
+fig_countries
+```
+
+Against Croatia, Estonia and Lithuania a rise of `r round(100 * (exp(coef(two_laws)["bulgaria_2022"]) - 1))`% is found in Bulgaria and of `r round(100 * (exp(coef(two_laws)["latvia_2022"]) - 1))`% in Latvia. The five years before are flat in both.
+
+## The status or the money
+
+Contracts for 236 million leva were signed with nine of the ten research universities at the end of 2022 (Bulgarian National Science Fund, 2022). The project of the University of Ruse, worth 12 million leva, was started in April 2024 (University of Ruse, n.d.).
+
+```{r contracts}
+long$million <- 0
+for (i in 1:nrow(contracts)) long$million[long$institution == contracts$institution[i]] <- contracts$contract_bgn[i] / 1e6
+long$contract <- ifelse(long$million > 0, 1, 0)
+long$others   <- long$bulgaria - long$contract
+long$post     <- ifelse(long$year >= 2023, 1, 0)
+long$bulgaria_post <- long$bulgaria * long$post
+long$contract_post <- long$contract * long$post
+long$others_post   <- long$others * long$post
+long$million_post  <- long$million * long$post
+
+money_groups <- fepois(top ~ contract_post + others_post | institution + year, data = subset(long, year >= 2019), cluster = ~institution)
+money_dose   <- fepois(top ~ bulgaria_post + million_post | institution + year, data = subset(long, year >= 2019), cluster = ~institution)
+summary(money_groups)
+summary(money_dose)
+
+before_after <- aggregate(top ~ institution + million + post, data = subset(long, bulgaria == 1 & year >= 2019), FUN = mean)
+before_after <- pivot_wider(before_after, names_from = "post", values_from = "top", names_prefix = "post")
+names(before_after)[3:4] <- c("papers_2019_2022", "papers_2023_2025")
+before_after$change <- round(100 * (before_after$papers_2023_2025 / before_after$papers_2019_2022 - 1))
+kable(before_after[order(-before_after$million, -before_after$papers_2023_2025), ], digits = 0,
+      caption = "Papers in Q1 and Q2 a year, contract in million leva and change in %")
+```
+
+No relation with the size of the contract is found. Every additional million leva is followed by a change of `r round(100 * coef(money_dose)["million_post"], 1)`% in the papers in Q1 and Q2, with a p value of `r round(pvalue(money_dose)["million_post"], 2)`.
+
+```{r spent}
+kable(spent[, c("University", "Signed (BGN)", "Spent (BGN)", "Spent / signed")], digits = 2, format.args = list(big.mark = ","),
+      caption = "Contracts of the research universities and what was spent by autumn 2024 (leva)")
+sum(spent$`Spent (BGN)`)
+round(100 * sum(spent$`Spent (BGN)`) / sum(spent$`Signed (BGN)`), 1)
+```
+
+By the autumn of 2024 `r round(sum(spent$"Spent (BGN)") / 1e6, 1)` million leva had been spent, `r round(100 * sum(spent$"Spent (BGN)") / sum(spent$"Signed (BGN)"))`% of the contracts. The papers in Q1 and Q2 had been growing since 2022.
+
+## Who took part in the programme
+
+In the report of the Ministry 27 higher education institutions are listed as beneficiaries of the national programme for publications (sheet Coverage of the workbook in folder 16). Seven universities of the panel are not in the list. Four groups can thus be formed from the two incentives, the status and the programme.
+
+```{r programme}
+not_listed <- c("Technical University of Sofia", "University of Chemical Technology and Metallurgy Sofia",
+                "New Bulgarian University", "American University in Bulgaria",
+                "University of Library Studies and Information Technologies",
+                "University of Mining and Geology \"St. Ivan Rilski\"", "Varna University of Management")
+
+long$has_status    <- ifelse(long$institution %in% research$institution, 1, 0)
+long$has_programme <- ifelse(long$bulgaria == 1 & !(long$institution %in% not_listed), 1, 0)
+long$from2022      <- ifelse(long$year >= 2022, 1, 0)
+long$both           <- long$has_status * long$has_programme * long$from2022
+long$status_only    <- long$has_status * (1 - long$has_programme) * long$from2022
+long$programme_only <- (1 - long$has_status) * long$has_programme * long$from2022
+long$neither        <- long$bulgaria * (1 - long$has_status) * (1 - long$has_programme) * long$from2022
+
+kable(table(unique(subset(long, bulgaria == 1)[, c("institution", "has_status", "has_programme")])[, 2:3]),
+      caption = "Bulgarian universities by status (rows) and programme (columns)")
+
+four_groups <- fepois(top ~ both + status_only + programme_only + neither | institution + year,
+                      data = subset(long, year >= 2019), cluster = ~institution)
+summary(four_groups)
+
+# is the rise larger with at least one of the two incentives than with neither
+long$incentive <- long$both + long$status_only + long$programme_only
+long$bulgaria_from2022 <- long$bulgaria * long$from2022
+one_or_more <- fepois(top ~ bulgaria_from2022 + incentive | institution + year,
+                      data = subset(long, year >= 2019), cluster = ~institution)
+summary(one_or_more)
+```
+
+```{r fig_groups, fig.height = 3}
+groups <- data.frame(group = c("Status and programme (8)", "Status only (2)", "Programme only (16)", "Neither (5)"),
+                     change = 100 * (exp(coef(four_groups)) - 1),
+                     low = 100 * (exp(confint(four_groups)[, 1]) - 1), high = 100 * (exp(confint(four_groups)[, 2]) - 1))
+kable(groups, digits = 1, row.names = FALSE, caption = "Papers in Q1 and Q2 from 2022, against the four countries, in %")
+fig_groups <- ggplot(groups, aes(x = factor(group, levels = rev(group)), y = change)) +
+  geom_hline(yintercept = 0) +
+  geom_errorbar(aes(ymin = low, ymax = high), width = 0.15, color = "grey50") +
+  geom_point(size = 3, color = c("#1F4E79", "#1F4E79", "#1F4E79", "#D9772B")) +
+  geom_text(aes(label = paste0(round(change), "%")), vjust = -1, size = 3.3) +
+  coord_flip() +
+  labs(x = "", y = "Papers in Q1 and Q2 from 2022, against the four countries (%)") +
+  theme_bw()
+fig_groups
+```
+
+A rise of `r round(groups$change[1])`% is found with both incentives, of `r round(groups$change[2])`% with the status alone and of `r round(groups$change[3])`% with the programme alone. In the five universities outside both it is `r round(groups$change[4])`%, with a p value of `r round(pvalue(four_groups)["neither"], 2)`. The difference between one incentive or more and none is `r round(coef(one_or_more)["incentive"], 2)` log points, with a p value of `r round(pvalue(one_or_more)["incentive"], 2)`.
+
+## What is paid for a paper in leva
+
+```{r leva}
+names(programme) <- c("funding_year", "approved", "budget_source", "paper_year", "papers")
+programme$leva_per_paper <- programme$approved / programme$papers
+kable(programme, digits = 0, format.args = list(big.mark = ""), caption = "National programme for publications, approved leva and indexed papers of the year before")
+sum(programme$approved)
+
+names(bonuses) <- c("year", "paid", "payment_source", "papers", "count_source", "leva_per_paper")
+bonuses$leva_per_paper <- bonuses$paid / bonuses$papers
+kable(bonuses, digits = 0, caption = "Bonuses for indexed papers in the Technical University of Gabrovo")
+
+subset(long, institution == "Technical University of Gabrovo" & year >= 2021)[, c("year", "top", "low", "none")]
+```
+
+```{r fig_leva, fig.height = 3.5}
+leva <- rbind(data.frame(series = "Bonus per rewarded paper, Technical University of Gabrovo", year = bonuses$year, leva = bonuses$leva_per_paper),
+              data.frame(series = "National programme, approved leva per indexed paper", year = programme$funding_year, leva = programme$leva_per_paper))
+fig_leva <- ggplot(leva, aes(x = year, y = leva, fill = series)) +
+  geom_col(position = position_dodge2(preserve = "single", padding = 0.1), width = 0.8) +
+  geom_text(aes(label = round(leva)), position = position_dodge2(width = 0.8, preserve = "single"), vjust = -0.4, size = 3.3) +
+  scale_fill_manual(values = c("#1F4E79", "#D9772B")) +
+  expand_limits(y = 700) +
+  labs(x = "", y = "Leva for a paper", fill = "") +
+  theme_bw() + theme(legend.position = "top", legend.direction = "vertical")
+fig_leva
+```
+
+`r round(sum(programme$approved) / 1e6, 1)` million leva were approved in the three stages. The sum for one indexed paper of the year before was raised from `r round(programme$leva_per_paper[1])` leva in 2022 to `r round(programme$leva_per_paper[3])` leva in 2024. In Gabrovo the average bonus was raised from `r round(bonuses$leva_per_paper[1])` leva in 2021 to `r round(bonuses$leva_per_paper[5])` leva in 2025.
+
+## SciVal and the tables of the Ministry
+
+```{r ministry}
+# the counts of SciVal are compared with the yearly science reports of the Ministry for 2021 and 2022
+names(ministry)[c(1, 2, 3, 4, 14)] <- c("university", "year", "database", "all_papers", "top_ministry")
+same_name <- c("Agricultural University of Plovdiv", "Burgas Free University", "Medical University of Pleven",
+               "Medical University of Plovdiv", "Medical University of Varna", "Nikola Vaptsarov Naval Academy",
+               "Technical University of Gabrovo", "Technical University of Sofia", "Technical University of Varna",
+               "Trakia University", "University of Forestry", "University of National and World Economy")
+other_name <- c("Medical University Sofia" = "Medical University of Sofia", "Sofia University St. Kliment Ohridski" = "Sofia University",
+                "University of Plovdiv \"Paisii Hilendarski\"" = "University of Plovdiv", "\"Angel Kanchev\" University of Ruse" = "University of Ruse",
+                "University of Chemical Technology and Metallurgy Sofia" = "University of Chemical Technology and Metallurgy",
+                "Bourgas Prof. Assen Zlatarov University" = "Burgas State University", "South-West University Neofit Rilski" = "South-West University",
+                "University of Architecture Sofia" = "UACEG, Sofia", "Varna University of Economics" = "University of Economics, Varna",
+                "University of Food Technologies-Plovdiv" = "University of Food Technologies", "Konstantin Preslavsky University of Shumen" = "University of Shumen",
+                "Todor Kableshkov University of Transport" = "University of Transport, Sofia",
+                "St. Cyril and St. Methodius University of Veliko Tarnovo" = "University of Veliko Tarnovo",
+                "Chernorizets Hrabar Free University of Varna" = "Varna Free University")
+long$university <- ifelse(long$institution %in% same_name, long$institution, other_name[long$institution])
+check <- merge(ministry[, c("university", "year", "database", "top_ministry")],
+               subset(long, bulgaria == 1)[, c("university", "year", "top")])
+wos    <- subset(check, database == "WoS")
+scopus <- subset(check, database == "Scopus")
+cor(wos$top, wos$top_ministry)
+cor(scopus$top, scopus$top_ministry)
+```
+
+The two sources agree closely on the papers in Q1 and Q2, with a correlation of `r round(cor(wos$top, wos$top_ministry), 2)` for Web of Science and `r round(cor(scopus$top, scopus$top_ministry), 2)` for Scopus.
+
+## Money and papers by university
+
+In the workbook 17 sums are found for nine universities, and each of them is paired with the papers of the year before. The papers are weighted as in the programme, 6 for Q1, 4 for Q2, 2 for Q3 and 1 for Q4.
+
+```{r scatter_programme}
+long$points <- 6 * rowSums(long[, paste0("q1_", six)]) + 4 * rowSums(long[, paste0("q2_", six)]) +
+               2 * rowSums(long[, paste0("q3_", six)]) + 1 * rowSums(long[, paste0("q4_", six)])
+names(payments) <- c("university", "funding_year", "evidence", "leva", "source", "year")
+payments <- merge(payments, long[, c("university", "year", "points", "top")])
+kable(payments[order(payments$university, payments$funding_year), c("university", "funding_year", "evidence", "leva", "points", "top")],
+      row.names = FALSE, digits = 0, caption = "Programme money and the weighted papers of the year before")
+
+money_papers <- lm(log(leva) ~ log(points), data = payments)
+summary(money_papers)
+cor(log(payments$leva), log(payments$points))
+
+short <- c("Agricultural University of Plovdiv" = "Agricultural Univ.", "Burgas State University" = "Burgas State",
+           "Medical University of Plovdiv" = "MU Plovdiv", "Medical University of Sofia" = "MU Sofia",
+           "Medical University of Varna" = "MU Varna", "Technical University of Gabrovo" = "TU Gabrovo",
+           "Trakia University" = "Trakia Univ.", "University of Forestry" = "Forestry", "University of Plovdiv" = "Plovdiv Univ.")
+payments$short <- short[payments$university]
+fig_scatter1 <- ggplot(payments, aes(x = points, y = leva / 1000)) +
+  geom_smooth(method = "lm", se = FALSE, color = "grey60", linetype = "dashed", linewidth = 0.6) +
+  geom_point(aes(color = factor(funding_year), shape = factor(funding_year)), size = 2.8) +
+  geom_text_repel(aes(label = short), size = 2.9, color = "grey25", seed = 1, max.overlaps = 30) +
+  scale_x_log10(breaks = c(100, 300, 1000, 3000)) +
+  scale_y_log10(breaks = c(10, 30, 100, 300, 1000)) +
+  scale_color_manual(values = c("#9DB7D1", "#1F4E79", "#D9772B")) +
+  labs(x = "Papers of the year before, weighted 6, 4, 2 and 1 by quartile (log scale)", y = "Thousand leva (log scale)",
+       color = "Funding year", shape = "Funding year") +
+  theme_bw() + theme(legend.position = "top", panel.grid.minor = element_blank())
+fig_scatter1
+```
+
+The money follows the weighted papers closely, with a correlation of `r round(cor(log(payments$leva), log(payments$points)), 2)` in logs.
+
+```{r scatter_contracts}
+# the contract is divided by the yearly papers of the university in 2019 to 2022, so that large and small ones can be compared
+papers_before <- aggregate(output_all ~ institution, data = subset(long, bulgaria == 1 & year %in% 2019:2022), FUN = mean)
+contract_change <- merge(subset(as.data.frame(before_after), million > 0), papers_before)
+contract_change$leva_per_paper <- 1000 * contract_change$million / contract_change$output_all
+kable(contract_change[order(contract_change$leva_per_paper), ], digits = 0, row.names = FALSE,
+      caption = "Contract per yearly paper (thousand leva) and change of the papers in Q1 and Q2 (%)")
+cor.test(contract_change$leva_per_paper, contract_change$change)
+
+contract_change$short <- c("Ruse", "MU Pleven", "MU Plovdiv", "MU Varna", "MU Sofia", "Sofia Univ.", "TU Sofia", "Trakia Univ.",
+                           "UCTM Sofia", "Plovdiv Univ.")[match(contract_change$institution,
+                         c("\"Angel Kanchev\" University of Ruse", "Medical University of Pleven", "Medical University of Plovdiv",
+                           "Medical University of Varna", "Medical University Sofia", "Sofia University St. Kliment Ohridski",
+                           "Technical University of Sofia", "Trakia University", "University of Chemical Technology and Metallurgy Sofia",
+                           "University of Plovdiv \"Paisii Hilendarski\""))]
+fig_scatter2 <- ggplot(contract_change, aes(x = leva_per_paper, y = change)) +
+  geom_smooth(method = "lm", se = FALSE, color = "grey60", linetype = "dashed", linewidth = 0.6) +
+  geom_point(aes(size = million), color = "#1F4E79", alpha = 0.8) +
+  geom_text_repel(aes(label = short), size = 3.1, color = "grey25", seed = 1, box.padding = 0.6) +
+  scale_size_continuous(range = c(2, 7), breaks = c(12, 28, 44)) +
+  expand_limits(x = c(20, 160), y = c(0, 270)) +
+  labs(x = "Contract per yearly paper of the university, thousand leva", y = "Change of papers in Q1 and Q2 (%)", size = "Contract, million leva") +
+  theme_bw() + theme(legend.position = "top", panel.grid.minor = element_blank())
+fig_scatter2
+```
+
+No direction is found between the contract for one paper and the growth of papers in Q1 and Q2, with a correlation of `r round(cor(contract_change$leva_per_paper, contract_change$change), 2)`.
+
+# Scopus output after the arrival of generative AI
+
+## Design
+
+ChatGPT was released on 30 November 2022, so 2023 is the first full year in which generative AI could be used in writing. The window is 2019 to 2025. It is opened after the last large change in the promotion rules, the minimum national requirements that have been in force since 2019, and 2022 is the year of reference. The 73 universities of the SciVal panel are used.
+
+Three questions are asked. Has the output of Bulgarian universities broken away from Croatia, Estonia, Latvia and Lithuania after 2022? Has output been raised more in the fields in which more is gained from a language model? Has the kind of paper been changed?
+
+The second question is the test of AI itself, because the tool arrived everywhere on the same day and only the fields were exposed to a different degree. The exposure is the rise in output after adoption that was measured by Kusumegi et al. (2025), 36.2% on arXiv, 52.9% on bioRxiv and 59.8% on SSRN. The way in which adoption is dated in this study is questioned by Renault et al. (2026), and for this reason two definitions of exposure without these numbers are tested as well. A coefficient of 1 would be found if a language model had been taken up by all authors, and a coefficient of 0.4 if it had been taken up by 40% of them in every field.
+
+```{r experiment_data}
+uni <- subset(panel, type == "University" & year >= 2019)
+
+uni$bulgaria <- ifelse(uni$country == "Bulgaria", 1, 0)
+uni$post     <- ifelse(uni$year >= 2023, 1, 0)
+uni$bg_post  <- uni$bulgaria * uni$post
+
+# the ten research universities and all other universities in Bulgaria
+uni$research      <- ifelse(uni$institution %in% research$institution, 1, 0)
+uni$other         <- uni$bulgaria - uni$research
+uni$research_post <- uni$research * uni$post
+uni$other_post    <- uni$other * uni$post
+
+# one row per university, year and field
+fields <- pivot_longer(uni,
+  matches("^(output|q1|q2|q3|q4)_(natural|engineering|medical|agricultural|social|humanities)$"),
+  names_to = c(".value", "field"), names_sep = "_")
+fields$none <- fields$output - fields$q1 - fields$q2 - fields$q3 - fields$q4
+fields <- merge(fields, exposure)
+fields$gain_post     <- fields$gain * fields$post
+fields$gain_bg_post  <- fields$gain * fields$bg_post
+fields$gain_bg       <- fields$gain * fields$bulgaria
+fields$text_bg_post  <- fields$text_fields * fields$bg_post
+fields$tech_bg_post  <- fields$technical_fields * fields$bg_post
+
+setFixest_dict(c(bg_post = "Bulgaria, from 2023", research_post = "Research universities, from 2023",
+                 other_post = "Other Bulgarian universities, from 2023",
+                 gain_post = "Exposure, from 2023", gain_bg_post = "Exposure, Bulgaria, from 2023",
+                 text_bg_post = "Social sciences and humanities, Bulgaria, from 2023",
+                 tech_bg_post = "Natural sciences and engineering, Bulgaria, from 2023",
+                 output_all = "Papers", output = "Papers in the field"))
+
+kable(xtabs(output_all ~ country + year, data = uni), caption = "Papers of universities by country and year")
+kable(exposure, caption = "Exposure of the fields")
+```
+
+## Bulgaria against the four controls
+
+A Poisson model with university and year fixed effects is used, with standard errors clustered by university.
+
+```{r total}
+total_post <- fepois(output_all ~ bg_post | institution + year, data = uni, cluster = ~institution)
+summary(total_post)
+
+total_event <- fepois(output_all ~ i(year, bulgaria, ref = 2022) | institution + year,
+                      data = uni, cluster = ~institution)
+summary(total_event)
+iplot(total_event, xlab = "Year", main = "Bulgaria against the controls, total output")
+wald(total_event, "2019|2020|2021")
+```
+
+```{r total_checks}
+# a false start in 2021, only the years before generative AI are used
+before <- subset(uni, year <= 2022)
+before$false_post <- before$bulgaria * (before$year >= 2021)
+total_false <- fepois(output_all ~ false_post | institution + year, data = before, cluster = ~institution)
+summary(total_false)
+
+# every country is put in the place of Bulgaria
+turn <- data.frame()
+for (c in peers) {
+  uni$turn <- ifelse(uni$country == c, uni$post, 0)
+  m <- fepois(output_all ~ turn | institution + year, data = uni, cluster = ~institution)
+  turn <- rbind(turn, data.frame(country = c, estimate = coef(m), se = se(m), p = pvalue(m)))
+}
+kable(turn, digits = 3, row.names = FALSE, caption = "Every country against the other four, from 2023")
+```
+
+From 2023 on the output of Bulgarian universities is `r round(100 * (exp(coef(total_post)) - 1), 1)`% higher than on the path of the controls. The gap is widened every year and reaches `r round(100 * (exp(coef(total_event)["year::2025:bulgaria"]) - 1))`% in 2025. In 2019 to 2021 the difference is close to zero. Among the five countries the largest change is that of Bulgaria, and it is followed by a fall in Estonia.
+
+```{r synthdid}
+# the same question with synthetic difference in differences
+# universities, every one with the same weight
+logs <- subset(uni, output_all > 0)
+logs <- subset(logs, institution %in% names(which(table(logs$institution) == 7)))
+logs$log_output <- log(logs$output_all)
+setup_uni <- panel.matrices(logs[, c("institution", "year", "log_output", "bg_post")])
+sdid_uni  <- synthdid_estimate(setup_uni$Y, setup_uni$N0, setup_uni$T0)
+set.seed(2027)
+sdid_uni_se <- sqrt(vcov(sdid_uni, method = "placebo"))
+
+# all documents of the country against the other 26 countries of the EU
+eu <- subset(scimago, year >= 2019)
+eu$log_documents <- log(eu$documents)
+eu$bg_post <- ifelse(eu$country == "Bulgaria" & eu$year >= 2023, 1, 0)
+setup_eu <- panel.matrices(eu[, c("country", "year", "log_documents", "bg_post")])
+sdid_eu  <- synthdid_estimate(setup_eu$Y, setup_eu$N0, setup_eu$T0)
+sdid_eu_se <- sqrt(vcov(sdid_eu, method = "placebo"))
+
+sdid <- data.frame(sample = c("Universities, Bulgaria and four controls", "Countries, Bulgaria and the EU"),
+                   estimate = c(sdid_uni[1], sdid_eu[1]), se = c(sdid_uni_se, sdid_eu_se))
+sdid$p <- 2 * pnorm(-abs(sdid$estimate / sdid$se))
+kable(sdid, digits = 3, caption = "Synthetic difference in differences, log output, from 2023")
+synthdid_plot(sdid_eu) + labs(x = "Year", y = "Log of documents", title = "Bulgaria and the synthetic EU control")
+```
+
+Bulgaria as a whole is `r round(100 * (exp(sdid_eu[1]) - 1), 1)`% above its synthetic control in the EU. When every university is given the same weight, the estimate is `r round(sdid_uni[1], 3)` with a p value of `r round(sdid$p[1], 2)`. The two samples are reconciled when the universities are split by size.
+
+```{r size}
+# universities with fewer than 150 papers a year in 2019 to 2022 and all larger ones
+size <- aggregate(output_all ~ institution, data = subset(uni, year <= 2022), FUN = mean)
+uni$large <- ifelse(uni$institution %in% size$institution[size$output_all >= 150], 1, 0)
+size_small <- fepois(output_all ~ bg_post | institution + year, data = subset(uni, large == 0), cluster = ~institution)
+size_large <- fepois(output_all ~ bg_post | institution + year, data = subset(uni, large == 1), cluster = ~institution)
+summary(size_small)
+summary(size_large)
+```
+
+The break is found in the universities with at least 150 papers a year, `r round(100 * (exp(coef(size_large)) - 1), 1)`%, and is close to zero in the smaller ones, `r round(100 * (exp(coef(size_small)) - 1), 1)`%.
+
+## Research universities and all others
+
+The status of research university was given to seven universities in July 2021 and to three more in October 2022, and additional funding was attached to it (Az-buki, 2022; Sega, 2021). The break of 2023 is therefore split in two.
+
+```{r research}
+research_split <- fepois(output_all ~ research_post + other_post | institution + year, data = uni, cluster = ~institution)
+summary(research_split)
+
+# is the difference between the two groups larger than zero
+research_gap <- fepois(output_all ~ bg_post + research_post | institution + year, data = uni, cluster = ~institution)
+summary(research_gap)
+
+research_event <- fepois(output_all ~ i(year, research, ref = 2022) + i(year, other, ref = 2022) | institution + year,
+                         data = uni, cluster = ~institution)
+summary(research_event)
+iplot(research_event, i.select = 1, xlab = "Year", main = "Research universities")
+iplot(research_event, i.select = 2, xlab = "Year", main = "Other Bulgarian universities")
+```
+
+A rise of `r round(100 * (exp(coef(research_split)["research_post"]) - 1), 1)`% is found in the research universities and of `r round(100 * (exp(coef(research_split)["other_post"]) - 1), 1)`% in the others. The difference between the two groups is `r round(coef(research_gap)["research_post"], 3)`, with a p value of `r round(pvalue(research_gap)["research_post"], 2)`. The research universities have moved first, already in 2023, and the others have followed in 2024 and 2025.
+
+## The test of AI, exposed and less exposed fields
+
+Every university is now compared with itself. University by year fixed effects are included, so that funding, staff and rules of the university are absorbed, together with university by field fixed effects.
+
+```{r exposure}
+ai_all      <- fepois(output ~ gain_post | institution^field + institution^year, data = fields, cluster = ~institution)
+ai_controls <- fepois(output ~ gain_post | institution^field + institution^year,
+                      data = subset(fields, bulgaria == 0), cluster = ~institution)
+ai_bulgaria <- fepois(output ~ gain_post | institution^field + institution^year,
+                      data = subset(fields, bulgaria == 1), cluster = ~institution)
+ai_triple   <- fepois(output ~ gain_bg_post | institution^field + institution^year + field^year,
+                      data = fields, cluster = ~institution)
+summary(ai_all)
+summary(ai_controls)
+summary(ai_bulgaria)
+summary(ai_triple)
+etable(ai_all, ai_controls, ai_bulgaria, ai_triple,
+       headers = c("All", "Controls", "Bulgaria", "Difference"))
+```
+
+```{r exposure_event}
+ai_event <- fepois(output ~ i(year, gain_bg, ref = 2022) | institution^field + institution^year + field^year,
+                   data = fields, cluster = ~institution)
+summary(ai_event)
+iplot(ai_event, xlab = "Year", main = "Exposed fields, Bulgaria against the controls")
+```
+
+```{r exposure_other}
+# two other ways to say which fields are exposed
+ai_text <- fepois(output ~ text_bg_post | institution^field + institution^year + field^year, data = fields, cluster = ~institution)
+ai_tech <- fepois(output ~ tech_bg_post | institution^field + institution^year + field^year, data = fields, cluster = ~institution)
+summary(ai_text)
+summary(ai_tech)
+```
+
+```{r permutation}
+# the three exposure values are dealt out to the six fields in all 90 possible ways
+names6 <- exposure$field
+draws <- c()
+low <- combn(names6, 2)
+for (a in 1:ncol(low)) {
+  middle <- combn(setdiff(names6, low[, a]), 2)
+  for (b in 1:ncol(middle)) {
+    fields$dealt <- ifelse(fields$field %in% low[, a], 0.362, ifelse(fields$field %in% middle[, b], 0.529, 0.598))
+    fields$dealt <- fields$dealt * fields$bg_post
+    m <- fepois(output ~ dealt | institution^field + institution^year + field^year, data = fields)
+    draws <- c(draws, coef(m))
+  }
+}
+p_permutation <- mean(abs(draws) >= abs(coef(ai_triple)) - 1e-8)
+hist(draws, breaks = 20, col = "grey80", main = "Exposure dealt out to the fields at random", xlab = "Coefficient")
+abline(v = coef(ai_triple), lwd = 2)
+p_permutation
+
+# the same for social sciences and humanities, two fields out of six in all 15 possible ways
+draws_text <- c()
+for (a in 1:ncol(low)) {
+  fields$dealt <- ifelse(fields$field %in% low[, a], 1, 0) * fields$bg_post
+  m <- fepois(output ~ dealt | institution^field + institution^year + field^year, data = fields)
+  draws_text <- c(draws_text, coef(m))
+}
+p_permutation_text <- mean(abs(draws_text) >= abs(coef(ai_text)) - 1e-8)
+p_permutation_text
+```
+
+In the five countries together the coefficient of exposure is `r round(coef(ai_all), 3)`, with a 95% interval from `r round(confint(ai_all)[1, 1], 2)` to `r round(confint(ai_all)[1, 2], 2)`. In the controls it is `r round(coef(ai_controls), 3)` and in Bulgaria `r round(coef(ai_bulgaria), 3)`. The difference between Bulgaria and the controls is `r round(coef(ai_triple), 3)`, with a p value of `r round(pvalue(ai_triple), 2)` from the clustered errors and `r round(p_permutation, 2)` from the permutation. The yearly coefficients move strongly before 2023 as well, and the pooled estimate is therefore the one to be read.
+
+A significant positive effect of exposure on Bulgarian output is found under none of the three definitions. In the social sciences and humanities, where the most is gained from a language model, Bulgarian growth has been lower by `r abs(round(coef(ai_text), 3))` log points than in the other fields of the same university, with a p value of `r round(p_permutation_text, 2)` from the permutation. In the natural sciences and engineering, where the typical words of language models have spread fastest, the difference is `r round(coef(ai_tech), 3)`, with a p value of `r round(pvalue(ai_tech), 2)`.
+
+## Growth by field
+
+```{r by_field}
+field_post <- fepois(output ~ i(field, bg_post) | institution^field + field^year, data = fields, cluster = ~institution)
+summary(field_post)
+
+by_field <- data.frame(field = c("Agricultural sciences", "Engineering", "Humanities", "Medical sciences", "Natural sciences", "Social sciences"),
+                       gain = c(52.9, 36.2, 59.8, 52.9, 36.2, 59.8),
+                       change = 100 * (exp(coef(field_post)) - 1),
+                       low = 100 * (exp(confint(field_post)[, 1]) - 1), high = 100 * (exp(confint(field_post)[, 2]) - 1))
+by_field$label <- paste0(by_field$field, " (", by_field$gain, "%)")
+kable(by_field[order(by_field$gain), 1:5], digits = 1, row.names = FALSE, caption = "Bulgaria against the controls by field, from 2023, in %")
+fig_fields <- ggplot(by_field, aes(x = reorder(label, -gain), y = change)) +
+  geom_hline(yintercept = 0) +
+  geom_errorbar(aes(ymin = low, ymax = high), width = 0.15, color = "grey50") +
+  geom_point(size = 3, color = "#1F4E79") +
+  coord_flip() +
+  labs(x = "", y = "Bulgaria against the four controls, change from 2023 (%)") +
+  theme_bw()
+fig_fields
+kable(xtabs(output ~ field + year, data = subset(fields, bulgaria == 1)), caption = "Papers of Bulgarian universities by field")
+```
+
+Growth above the controls is found in the medical, natural, agricultural and engineering sciences, between `r round(100 * (exp(min(coef(field_post)[c("field::agricultural:bg_post", "field::engineering:bg_post", "field::medical:bg_post", "field::natural:bg_post")])) - 1))`% and `r round(100 * (exp(max(coef(field_post))) - 1))`%. In the social sciences and the humanities the path of the controls has been followed.
+
+## The kind of paper
+
+```{r quartiles}
+quartile_post <- fepois(c(q1, q2, q3, q4, none) ~ bg_post | institution^field + field^year,
+                        data = fields, cluster = ~institution)
+for (i in 1:5) print(summary(quartile_post[[i]]))
+etable(quartile_post, headers = c("Q1", "Q2", "Q3", "Q4", "No quartile"))
+```
+
+```{r cooperation}
+cooperation <- feols(c(international_all, national_all, single_all) ~ bg_post | institution + year,
+                     data = uni, weights = ~output_all, cluster = ~institution)
+for (i in 1:3) print(summary(cooperation[[i]]))
+etable(cooperation, headers = c("International", "National", "Single author"))
+```
+
+The growth after 2022 is found in journals with a quartile and is largest in the second quartile. Papers in sources without a quartile follow the controls. The share of papers with foreign coauthors is changed by `r round(coef(cooperation[[1]]), 1)` percentage points and the share of papers written within the country by `r round(coef(cooperation[[2]]), 1)`. Single authorship is left where it was.
+
+## Results together
+
+```{r together}
+one <- function(name, m, k = 1) data.frame(test = name, estimate = coef(m)[k], se = se(m)[k], p = pvalue(m)[k])
+together <- rbind(
+  one("Total output, Bulgaria from 2023", total_post),
+  one("False start in 2021", total_false),
+  one("Large universities, 150 papers a year or more", size_large),
+  one("Small universities", size_small),
+  one("Research universities", research_split, "research_post"),
+  one("Other Bulgarian universities", research_split, "other_post"),
+  one("Exposure to AI, five countries", ai_all),
+  one("Exposure to AI, Bulgaria against the controls", ai_triple),
+  one("Social sciences and humanities, Bulgaria against the controls", ai_text),
+  one("Natural sciences and engineering, Bulgaria against the controls", ai_tech),
+  one("Papers in Q1", quartile_post[[1]]),
+  one("Papers in Q2", quartile_post[[2]]),
+  one("Papers without a quartile", quartile_post[[5]]))
+kable(together, digits = 3, row.names = FALSE, caption = "Main estimates, log points")
+```
+
+A break in Bulgarian output is seen after 2022, `r round(100 * (exp(coef(total_post)) - 1), 1)`% on average and still widening in 2025. Three candidates have been placed next to each other. The machine arrived at the end of 2022, after the turn in Q1 and Q2 had begun, and no trace of it is found in the fields that are most exposed. The contracts arrived at the same time and their size is unrelated to the change. The new price, set for the universities in July 2021 and for the authors in the programme of 2022, fits the year, the kind of paper and the case of Latvia, and the rise is found where at least one of the two incentives was in place.
+
+Two extensions can be started from here. The abstracts of the Bulgarian papers can be taken from OpenAlex and the share of papers with typical words of language models can be measured by university, so that adoption itself is placed on the right hand side. The points of every university in the yearly evaluation can be requested from the Ministry, so that the distance from the threshold, 1,000 points until 2025 and 8,000 points afterwards, is used as the source of variation. The payments to each university under the programme for publications can be added next to them.
+
+# References
+
+Az-buki. (2022). *Oshte tri visshi uchilishta stavat izsledovatelski* [Three more higher education institutions become research universities]. https://newspaper.azbuki.bg/news/novini-2022/broj-43-2022/oshhe-tri-visshi-uchilishha-stavat-izsledovatelski/
+
+Az-buki. (2024). *4,5 mln. lv. za balgarski nauchni publikatsii v mezhdunarodni izdaniya* [4.5 million leva for Bulgarian publications in international journals]. https://press.azbuki.bg/en/news/novini-2024/45-mln-lv-za-balgarski-nauchni-publikaczii-v-mezhdunarodni-izdaniya/
+
+Bulgarian National Science Fund. (2022). *Saobshtenie* [Announcement of the contracts for a network of research universities]. https://www.fni.bg/?q=node%2F1527
+
+Council of Ministers. (2019). *Decree No 26 amending the rules for the act on the development of the academic staff*. https://www.mon.bg/nfs/2019/02/pms26_prvlk_zras_190219.pdf
+
+Council of Ministers. (2021). *Decree No 226 of 12 July 2021 on the indicators for research universities*. https://www.mon.bg/nfs/2021/09/pms226_akt-spisak-izslvuch_080921.pdf
+
+Council of Ministers. (2025). *Decree No 231 of 5 November 2025 amending Decree No 226 of 2021*. State Gazette, 96. https://dv.parliament.bg/DVWeb/showMaterialDV.jsp?idMat=238709
+
+European Commission. (2026). *European Innovation Scoreboard 2026*. https://research-and-innovation.ec.europa.eu/statistics/performance-indicators/european-innovation-scoreboard_en
+
+Eurostat. (2026). *Patent applications to the European Patent Office* (sdg_09_40) [Data set]. https://ec.europa.eu/eurostat/databrowser/view/sdg_09_40/default/table?lang=en
+
+Kaša, R. (2023). Latvia. In P. D. Eckel (Ed.), *Governing universities in post-Soviet countries* (pp. 107-117). Cambridge University Press. https://doi.org/10.1017/9781009105224.013
+
+Kousha, K., & Thelwall, M. (2025). *How much are LLMs changing the language of academic papers after ChatGPT? A multi-database and full text analysis*. arXiv. https://doi.org/10.48550/arXiv.2509.09596
+
+Kusumegi, K., Yang, X., Ginsparg, P., de Vaan, M., Stuart, T., & Yin, Y. (2025). Scientific production in the era of large language models. *Science, 390*(6779), 1240–1243. https://doi.org/10.1126/science.adw3000
+
+Ministry of Education and Science. (2021). *Natsionalna programa Stimulirane na publikatsionnata aktivnost v avtoritetni mezhdunarodni nauchni spisaniya i otvoreniya dostap do nauchna informatsiya* [National programme for publications in international journals and open access]. https://www.strategy.bg/files/strategic_doc/nnp9.pdf
+
+Ministry of Education and Science. (2025). *Otchet po natsionalna programa Stimulirane na publikatsionnata aktivnost* [Report on the national programme for publications]. https://www.mon.bg/nfs/2025/07/np-publikaczii_otchet_14072025.pdf
+
+Renault, T., Bergeaud, A., & Bosquet, C. (2026). Scientific production in the era of large language models. Outcome-triggered treatment timing and spurious event-study dynamics. *Proceedings of the National Academy of Sciences, 123*(33), e2618638123. https://doi.org/10.1073/pnas.2618638123
+
+SCImago. (2026). *SCImago Journal & Country Rank* [Data set]. https://www.scimagojr.com/countryrank.php
+
+Sega. (2021). *7 vuza shte poluchat dopalnitelno pari zaradi izsledovatelskiya si status* [Seven higher education institutions will receive additional money for their research status]. https://segabg.com/node/187932
+
+University of Ruse. (n.d.). *Rusenski izsledovatelski universitet* [Project record, contract BG-RRP-2.013-0001-C01]. https://www.uni-ruse.bg/nik/project
